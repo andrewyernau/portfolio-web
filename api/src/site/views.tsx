@@ -10,6 +10,7 @@ import {
   sections,
   slugs,
   type Article,
+  type BitFields,
   type Block,
   type Comparison,
   type Diagram,
@@ -458,6 +459,28 @@ const TimelineFigure: FC<{ figure: Timeline }> = ({ figure }) => (
   </figure>
 );
 
+const BitsFigure: FC<{ figure: BitFields }> = ({ figure }) => (
+  <figure class="fig" aria-label={figure.label}>
+    <div class="bits">
+      {figure.rows.map((row) => (
+        <div class="bits-row">
+          <p class="bits-title">{row.title}</p>
+          <ol class="bits-fields">
+            {row.fields.map((field) => (
+              <li class="bits-field">
+                <span class="bits-name">{field.name}</span>
+                <code class="bits-value">{field.bits}</code>
+                <span class="bits-meaning">{field.meaning}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ))}
+    </div>
+    <figcaption>{figure.caption}</figcaption>
+  </figure>
+);
+
 const ArticleBlock: FC<{ block: Block }> = ({ block }) => {
   switch (block.kind) {
     case "p":
@@ -474,6 +497,8 @@ const ArticleBlock: FC<{ block: Block }> = ({ block }) => {
       return <SequenceFigure figure={block} />;
     case "timeline":
       return <TimelineFigure figure={block} />;
+    case "bits":
+      return <BitsFigure figure={block} />;
   }
 };
 
