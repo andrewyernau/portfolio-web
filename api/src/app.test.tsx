@@ -81,7 +81,11 @@ describe("pages", () => {
   test("copy does not introduce phrases with a colon", async () => {
     for (const path of allPages()) {
       const html = await (await get(path)).text();
-      const text = html.replace(/<head>[\s\S]*?<\/head>/, "").replace(/<[^>]+>/g, " ");
+      // Code keeps the colons its language needs.
+      const text = html
+        .replace(/<head>[\s\S]*?<\/head>/, "")
+        .replace(/<pre[\s\S]*?<\/pre>/g, "")
+        .replace(/<[^>]+>/g, " ");
       expect(text).not.toMatch(/[\p{L}\d%]: \S/u);
     }
   });
