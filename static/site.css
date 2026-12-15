@@ -195,6 +195,17 @@ pre.code code { font: inherit; background: none; padding: 0; }
 .tl-wait { color: var(--quiet); border-color: var(--hairline); background: repeating-linear-gradient(135deg, var(--hairline) 0 1px, transparent 1px 7px); }
 .tl-done { color: var(--bg); background: var(--ink); font-weight: 600; }
 
+/* Bits: one box per field, wide enough for its bits */
+.bits { display: grid; gap: 1.1rem; }
+.bits-row { display: grid; gap: 0.4rem; }
+.bits-title { margin: 0; max-inline-size: none; }
+.bits-fields { display: flex; flex-wrap: wrap; gap: 3px; }
+.bits-field { display: grid; align-content: start; gap: 0.2rem; padding: 0.45rem 0.6rem; border: 1px solid var(--rule); }
+.bits-field:last-child { flex: 1 1 auto; }
+.bits-name { color: var(--quiet); font-size: 0.8rem; }
+.bits-value { font-family: var(--mono-font); font-size: 0.85rem; letter-spacing: 0.08em; overflow-wrap: anywhere; background: none; padding: 0; }
+.bits-meaning { font-size: 0.8rem; }
+
 /* Next and previous, at the foot of each section */
 .pager { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-block-start: 4rem; padding: 0.9rem 0 0; background: none; border: 0; border-block-start: 1px solid var(--rule); }
 .pager a { text-decoration: none; display: block; font-weight: 600; }
