@@ -143,6 +143,15 @@ describe("pages", () => {
     }
   });
 
+  test("the floating-point article shows the bits and the measurements", async () => {
+    for (const path of ["/es/articulos/coma-flotante-vectorizacion", "/en/articles/coma-flotante-vectorizacion"]) {
+      const html = await (await get(path)).text();
+      expect(html).toContain('class="bits"');
+      expect(html).toContain("10010000000000000000000");
+      expect(html).toContain("<table>");
+    }
+  });
+
   test("the name is the only link to home in the header", async () => {
     const html = await (await get("/es/cv")).text();
     const nav = html.slice(html.indexOf('class="site-nav"'), html.indexOf("</nav>"));
