@@ -358,6 +358,23 @@ export const content: Record<Locale, Content> = {
           title: "Herramientas",
           projects: [
             {
+              id: "vetflow",
+              title: "vetflow",
+              summary: "Orquestador de tareas duradero para Rust y Python que se importa como una librería, sin servidor y con todo el estado en un archivo SQLite.",
+              details: [
+                "Nace de mantener pipelines en Airflow y querer lo mismo sin desplegar una plataforma. Las tareas son funciones normales y una docena de líneas bastan para un pipeline con caché, reintentos, horario y recuperación tras una caída.",
+                "El motor está en Rust y Python usa el mismo a través de PyO3. Cada cambio de estado queda en el almacén, así que una ejecución interrumpida continúa donde se quedó.",
+                "Los secretos tienen su propio tipo, que nunca llega al almacén ni a los registros y se borra de memoria al terminar cada intento.",
+                "Código abierto con licencia MIT, publicado en PyPI y crates.io, con línea de comandos para ver y controlar las ejecuciones.",
+              ],
+              tags: ["Rust", "Python", "PyO3", "SQLite", "tokio"],
+              links: [
+                { label: "Artículo", href: "/es/articulos/vetflow" },
+                { label: "Repositorio", href: "https://github.com/ptylabs/vetflow" },
+                { label: "Documentación", href: "https://ptylabs.github.io/vetflow" },
+              ],
+            },
+            {
               id: "tmuxxer",
               title: "tmuxxer",
               summary: "Utilidad de terminal en Rust que reúne directorios de proyectos, sesiones de tmux y contenedores Docker en un único selector con fzf.",
@@ -490,6 +507,105 @@ export const content: Record<Locale, Content> = {
       description: "Artículos y documentación técnica de André Yermak Naumenko.",
       articlesTitle: "Artículos",
       items: [
+        {
+          id: "vetflow",
+          title: "Por qué escribí vetflow",
+          date: "2026",
+          summary: "Un orquestador de tareas en Rust con API de Python que se importa como una librería. Nace de trabajar con Airflow y de querer algo más sencillo, más claro y más seguro.",
+          body: [
+            { kind: "p", text: "En el trabajo monto pipelines de datos con Airflow, y con el tiempo me quedó una sensación incómoda. Para algo tan simple como descargar unos datos, procesarlos en dos ramas en paralelo y cargar el resultado hacía falta desplegar y mantener una plataforma entera." },
+            { kind: "h2", text: "Lo que no me convencía de Airflow" },
+            {
+              kind: "comparison",
+              label: "Lo que hay que tener en marcha con Airflow y con vetflow",
+              caption: "Lo necesario para que un pipeline corra cada mañana.",
+              columns: [
+                { title: "Airflow", items: ["Planificador", "Servidor web", "Base de datos de metadatos", "Workers y, según el ejecutor, un broker", "Los DAG, en una carpeta que el planificador relee sin parar"] },
+                { title: "vetflow", items: ["Tu programa, que importa vetflow", "Un archivo SQLite por usuario", "Si hay horarios, un demonio que es tu mismo programa"] },
+              ],
+            },
+            { kind: "p", text: "Lo pesado no era solo la infraestructura. El código de un DAG se ejecuta cada vez que el planificador lee el archivo, así que cualquier llamada fuera de una tarea se repite sin que nadie la haya pedido. Los datos entre tareas viajan por XCom, se recuperan escribiendo como texto el nombre de la tarea que los produjo y solo están pensados para valores pequeños. Y la fecha lógica de una ejecución no coincide con el momento en que corre, algo que hay que explicar a cada persona nueva que entra en el proyecto." },
+            { kind: "p", text: "Nada de eso es un error de Airflow. Son decisiones de una herramienta pensada para equipos grandes y clústeres. Pero para la mayoría de los pipelines que he escrito era demasiado, y probar uno en local costaba más que escribirlo." },
+            { kind: "h2", text: "Una librería, no una plataforma" },
+            { kind: "p", text: "vetflow va por el camino contrario. Se importa como DuckDB o Polars, las tareas son funciones normales y todo el estado vive en un único archivo SQLite. Un parámetro que se llama igual que otra tarea recibe su salida, de modo que las dependencias se leen en la propia firma de la función." },
+            {
+              kind: "code",
+              text: `import vetflow as vf
+
+@vf.task(cache=True, retries=3, retry_delay=5)
+def extract(source: str) -> list[float]:
+    return download(source)  # lenta y a veces falla
+
+@vf.task
+def total(extract: list[float]) -> float:
+    return sum(extract)
+
+flow = vf.Flow("etl", [extract, total])
+flow.schedule("0 7 * * *", tz="Europe/Madrid", params={"source": "sensors.csv"})
+vf.serve([flow])`,
+            },
+            { kind: "p", text: "Con eso ya hay un pipeline que guarda en caché la descarga, la reintenta con una espera cada vez mayor cuando la fuente falla y corre cada mañana a las siete, hora de Madrid. Si el proceso muere a mitad, continúa donde se quedó sin repetir lo que ya estaba hecho. Desde cualquier carpeta, vetflow runs y vetflow show enseñan qué ha pasado, igual que docker ps enseña los contenedores." },
+            { kind: "h2", text: "Cómo pasan los datos de una tarea a otra" },
+            { kind: "p", text: "Las tareas no se hablan entre sí. El motor, escrito en Rust, es el único que toca el almacén, y Python solo declara las tareas y ejecuta sus cuerpos. Cada cambio de estado se confirma en el almacén antes de dar el siguiente paso." },
+            {
+              kind: "sequence",
+              label: "Mensajes entre tu código, el motor y el almacén durante una ejecución",
+              caption: "Cada salida se guarda antes de que empiece la tarea que la necesita. Por eso una ejecución interrumpida sabe exactamente qué tenía terminado.",
+              lanes: ["Tu código", "Motor en Rust", "Almacén SQLite"],
+              steps: [
+                { from: 1, to: 2, text: "Reserva la ejecución y renueva la reserva mientras trabaja" },
+                { from: 2, to: 1, text: "Peticiones pendientes de pausar, cancelar o reintentar" },
+                { from: 1, to: 2, text: "extract pasa a running" },
+                { from: 1, to: 0, text: "Llama a extract(source)" },
+                { from: 0, to: 1, text: "Devuelve la lista, o una excepción" },
+                { from: 1, to: 1, text: "Quita de la salida cualquier secreto" },
+                { from: 1, to: 2, text: "Guarda la salida y done en la misma transacción" },
+                { from: 1, to: 0, text: "Llama a total con esa salida como extract" },
+              ],
+            },
+            { kind: "p", text: "El historial de cada tarea es una lista de transiciones a la que solo se añade, y su estado actual es la última. Gracias a eso la línea de comandos enseña tiempos, estados anteriores y errores sin preguntar al proceso que ejecuta. Pausar, cancelar o reintentar desde la terminal tampoco cambia el estado directamente. Deja una petición en el almacén que la ejecución aplica en su siguiente vuelta, y funciona igual con un script que con el demonio." },
+            { kind: "h2", text: "Intentos, esperas y caídas" },
+            {
+              kind: "timeline",
+              label: "Una tarea que falla dos veces y otra cuyo proceso muere",
+              caption: "Un fallo gasta un intento y la espera se duplica cada vez. Una caída no gasta ninguno, y la tarea vuelve a empezar cuando caduca la reserva.",
+              rows: [
+                {
+                  title: "Una API que responde 429, con retries=3 y retry_delay=5",
+                  segments: [
+                    { kind: "fail", text: "Intento 1, 429", size: 2 },
+                    { kind: "wait", text: "5 s", size: 2 },
+                    { kind: "fail", text: "Intento 2, 429", size: 2 },
+                    { kind: "wait", text: "10 s", size: 4 },
+                    { kind: "done", text: "Intento 3", size: 2 },
+                  ],
+                },
+                {
+                  title: "Un proceso matado con SIGKILL a mitad de tarea",
+                  segments: [
+                    { kind: "run", text: "Intento en curso", size: 3 },
+                    { kind: "wait", text: "La reserva caduca, 27 s", size: 6 },
+                    { kind: "done", text: "La retoma el demonio", size: 3 },
+                  ],
+                },
+              ],
+            },
+            { kind: "p", text: "Un fallo es un intento que salió mal. Cada tarea dice cuántos intentos más merece y cuánto esperar entre uno y otro, y la espera se duplica con cada fallo hasta un límite. Mientras una tarea espera, el resto de la ejecución sigue. Si se queda sin intentos pasa a failed, las tareas que dependen de ella quedan en skipped y las ramas que no la necesitan terminan su trabajo." },
+            { kind: "p", text: "Una caída es otra cosa. El proceso que lleva una ejecución la reserva en el almacén y renueva esa reserva cada diez segundos. Si muere, la reserva caduca a los treinta y otro proceso, normalmente el demonio, la retoma. Lo terminado conserva su salida, lo que estaba en marcha empieza de nuevo y el intento interrumpido no cuenta como fallo. En una prueba con datos reales maté el proceso mientras esperaba la respuesta de un modelo de lenguaje, y el demonio retomó la ejecución 27 segundos después sin que nadie tocara nada." },
+            { kind: "h2", text: "Seguridad desde el principio" },
+            { kind: "p", text: "Casi todos los pipelines necesitan alguna clave. vetflow tiene un tipo Secret que nunca llega al almacén. Cada tarea declara de dónde sale cada secreto, una variable de entorno o un archivo, y el valor se lee al empezar cada intento y se borra de memoria al terminar. Si una excepción o una salida lo citan, se sustituye por [redacted] antes de guardarse, y la clave de la caché usa la fuente y la versión del secreto, nunca su valor." },
+            { kind: "p", text: "Hay más diseñado que todavía no está hecho, como cifrar el contenido con una clave por ejecución, abrir cada canal entre procesos con un handshake Noise o etiquetar datos para que no salgan de donde pueden estar. Prefiero contarlo así que prometer un aislamiento que el código aún no da." },
+            { kind: "h2", text: "Hecho por capas" },
+            { kind: "p", text: "El núcleo está hecho por capas, y cada una funciona sin las de encima. El grafo ordena las tareas, el ejecutor las lanza sobre tokio con límites de concurrencia, reintentos y tiempos máximos, el almacén lo guarda todo y el planificador añade los horarios. Encima van los bindings de Python y la línea de comandos." },
+            { kind: "p", text: "Rust no es solo el motor que hay detrás de Python, también es una API completa. Los dos lenguajes comparten el mismo almacén, así que un flujo escrito en Python y otro en Rust se vigilan desde la misma terminal." },
+            { kind: "h2", text: "Lo que viene" },
+            { kind: "p", text: "El siguiente paso grande son los verificadores. Una tarea podrá terminar y aun así no darse por buena hasta pasar un esquema, una comprobación, un juez basado en un modelo de lenguaje o la revisión de una persona, con políticas para reintentar, reparar, escalar o abortar. Después llegarán los presupuestos de tokens, coste y tiempo para las tareas con agentes." },
+          ],
+          links: [
+            { label: "Código en GitHub", href: "https://github.com/ptylabs/vetflow" },
+            { label: "Documentación", href: "https://ptylabs.github.io/vetflow" },
+          ],
+        },
         {
           id: "estilometria-ajedrez",
           title: "¿Deja huella una persona cuando juega al ajedrez?",
@@ -764,6 +880,23 @@ export const content: Record<Locale, Content> = {
           title: "Tools",
           projects: [
             {
+              id: "vetflow",
+              title: "vetflow",
+              summary: "Durable task orchestration for Rust and Python that you import as a library, with no server and all its state in one SQLite file.",
+              details: [
+                "It comes from maintaining pipelines in Airflow and wanting the same without deploying a platform. Tasks are plain functions, and a dozen lines are enough for a pipeline with caching, retries, a schedule and recovery after a crash.",
+                "The engine is written in Rust, and Python uses the same one through PyO3. Every change of state goes to the store, so an interrupted run carries on where it stopped.",
+                "Secrets have their own type, which never reaches the store or the logs and is wiped from memory when each attempt ends.",
+                "Open source under the MIT licence, published on PyPI and crates.io, with a command line to inspect and control runs.",
+              ],
+              tags: ["Rust", "Python", "PyO3", "SQLite", "tokio"],
+              links: [
+                { label: "Article", href: "/en/articles/vetflow" },
+                { label: "Repository", href: "https://github.com/ptylabs/vetflow" },
+                { label: "Documentation", href: "https://ptylabs.github.io/vetflow" },
+              ],
+            },
+            {
               id: "tmuxxer",
               title: "tmuxxer",
               summary: "A Rust terminal utility that brings project directories, tmux sessions and Docker containers into a single fzf picker.",
@@ -896,6 +1029,105 @@ export const content: Record<Locale, Content> = {
       description: "Articles and technical documentation by André Yermak Naumenko.",
       articlesTitle: "Articles",
       items: [
+        {
+          id: "vetflow",
+          title: "Why I wrote vetflow",
+          date: "2026",
+          summary: "A task orchestrator in Rust with a Python API that you import as a library. It comes from working with Airflow and wanting something simpler, clearer and safer.",
+          body: [
+            { kind: "p", text: "At work I build data pipelines with Airflow, and over time it left me uneasy. Something as simple as downloading some data, processing it in two parallel branches and loading the result needed a whole platform to deploy and maintain." },
+            { kind: "h2", text: "What did not convince me about Airflow" },
+            {
+              kind: "comparison",
+              label: "What has to be running with Airflow and with vetflow",
+              caption: "What it takes for a pipeline to run every morning.",
+              columns: [
+                { title: "Airflow", items: ["Scheduler", "Webserver", "Metadata database", "Workers and, depending on the executor, a broker", "The DAGs, in a folder the scheduler keeps re-reading"] },
+                { title: "vetflow", items: ["Your program, which imports vetflow", "One SQLite file per user", "For schedules, a daemon that is your own program"] },
+              ],
+            },
+            { kind: "p", text: "The weight was not only the infrastructure. A DAG's code runs every time the scheduler reads the file, so any call outside a task repeats without anyone asking for it. Data between tasks travels through XCom, is fetched by writing the producing task's name as a string, and is only meant for small values. And a run's logical date is not the moment it runs, which has to be explained to every new person on the project." },
+            { kind: "p", text: "None of that is a bug in Airflow. They are decisions of a tool built for large teams and clusters. But for most of the pipelines I have written it was too much, and testing one locally took longer than writing it." },
+            { kind: "h2", text: "A library, not a platform" },
+            { kind: "p", text: "vetflow goes the other way. You import it like DuckDB or Polars, tasks are plain functions and all the state lives in a single SQLite file. A parameter named like another task receives its output, so the dependencies can be read in the function's own signature." },
+            {
+              kind: "code",
+              text: `import vetflow as vf
+
+@vf.task(cache=True, retries=3, retry_delay=5)
+def extract(source: str) -> list[float]:
+    return download(source)  # slow and sometimes fails
+
+@vf.task
+def total(extract: list[float]) -> float:
+    return sum(extract)
+
+flow = vf.Flow("etl", [extract, total])
+flow.schedule("0 7 * * *", tz="Europe/Madrid", params={"source": "sensors.csv"})
+vf.serve([flow])`,
+            },
+            { kind: "p", text: "That is already a pipeline that caches the download, retries it with a growing wait when the source fails and runs every morning at seven, Madrid time. If the process dies halfway, it carries on where it stopped without repeating what was done. From any folder, vetflow runs and vetflow show tell what happened, the way docker ps shows containers." },
+            { kind: "h2", text: "How data goes from one task to the next" },
+            { kind: "p", text: "Tasks do not talk to each other. The engine, written in Rust, is the only thing that touches the store, and Python only declares the tasks and runs their bodies. Every change of state is committed to the store before the next step." },
+            {
+              kind: "sequence",
+              label: "Messages between your code, the engine and the store during a run",
+              caption: "Every output is stored before the task that needs it starts. That is why an interrupted run knows exactly what it had finished.",
+              lanes: ["Your code", "Rust engine", "SQLite store"],
+              steps: [
+                { from: 1, to: 2, text: "Reserves the run and renews the reservation while it works" },
+                { from: 2, to: 1, text: "Pending requests to pause, cancel or retry" },
+                { from: 1, to: 2, text: "extract becomes running" },
+                { from: 1, to: 0, text: "Calls extract(source)" },
+                { from: 0, to: 1, text: "Returns the list, or an exception" },
+                { from: 1, to: 1, text: "Removes any secret from the output" },
+                { from: 1, to: 2, text: "Stores the output and done in one transaction" },
+                { from: 1, to: 0, text: "Calls total with that output as extract" },
+              ],
+            },
+            { kind: "p", text: "Each task's history is a list of transitions that is only ever appended to, and its current state is the last one. Thanks to that, the command line shows timings, previous states and errors without asking the running process. Pausing, cancelling or retrying from the terminal does not change the state directly either. It leaves a request in the store that the run applies on its next turn, and it works the same for a script and for the daemon." },
+            { kind: "h2", text: "Attempts, waits and crashes" },
+            {
+              kind: "timeline",
+              label: "A task that fails twice and another whose process dies",
+              caption: "A failure uses up an attempt and the wait doubles each time. A crash uses up none, and the task starts again once the reservation expires.",
+              rows: [
+                {
+                  title: "An API answering 429, with retries=3 and retry_delay=5",
+                  segments: [
+                    { kind: "fail", text: "Attempt 1, 429", size: 2 },
+                    { kind: "wait", text: "5 s", size: 2 },
+                    { kind: "fail", text: "Attempt 2, 429", size: 2 },
+                    { kind: "wait", text: "10 s", size: 4 },
+                    { kind: "done", text: "Attempt 3", size: 2 },
+                  ],
+                },
+                {
+                  title: "A process killed with SIGKILL in the middle of a task",
+                  segments: [
+                    { kind: "run", text: "Attempt running", size: 3 },
+                    { kind: "wait", text: "The reservation expires, 27 s", size: 6 },
+                    { kind: "done", text: "The daemon takes it over", size: 3 },
+                  ],
+                },
+              ],
+            },
+            { kind: "p", text: "A failure is an attempt that went wrong. Each task says how many more attempts it deserves and how long to wait between them, and the wait doubles with every failure up to a limit. While a task waits, the rest of the run carries on. If it runs out of attempts it becomes failed, the tasks that depend on it become skipped, and the branches that do not need it finish their work." },
+            { kind: "p", text: "A crash is something else. The process that executes a run reserves it in the store and renews that reservation every ten seconds. If it dies, the reservation expires after thirty and another process, usually the daemon, takes the run over. What was finished keeps its output, what was running starts again, and the interrupted attempt does not count as a failure. In a test with real data I killed the process while it waited for a language model, and the daemon took the run over 27 seconds later without anyone touching anything." },
+            { kind: "h2", text: "Security from the start" },
+            { kind: "p", text: "Almost every pipeline needs some key. vetflow has a Secret type that never reaches the store. Each task declares where each secret comes from, an environment variable or a file, and the value is read when each attempt starts and wiped from memory when it ends. If an exception or an output quotes it, it is replaced by [redacted] before being stored, and the cache key uses the secret's source and version, never its value." },
+            { kind: "p", text: "More is designed but not built yet, such as encrypting content with a key per run, opening every channel between processes with a Noise handshake, or labelling data so it cannot leave where it is allowed to be. I would rather say so than promise an isolation the code does not give yet." },
+            { kind: "h2", text: "Built in layers" },
+            { kind: "p", text: "The core is built in layers, and each one works without the ones above it. The graph orders the tasks, the executor runs them on tokio with concurrency limits, retries and timeouts, the store keeps everything and the scheduler adds the schedules. On top sit the Python bindings and the command line." },
+            { kind: "p", text: "Rust is not only the engine behind Python, it is a complete API too. Both languages share the same store, so a flow written in Python and another in Rust are watched from the same terminal." },
+            { kind: "h2", text: "What comes next" },
+            { kind: "p", text: "The next big step is verifiers. A task will be able to finish and still not count as good until it passes a schema, a check, a judge based on a language model or a person's review, with policies to retry, repair, escalate or abort. After that come budgets of tokens, cost and time for tasks that run agents." },
+          ],
+          links: [
+            { label: "Code on GitHub", href: "https://github.com/ptylabs/vetflow" },
+            { label: "Documentation", href: "https://ptylabs.github.io/vetflow" },
+          ],
+        },
         {
           id: "estilometria-ajedrez",
           title: "Do people leave a trace when they play chess?",
