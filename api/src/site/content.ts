@@ -373,9 +373,10 @@ export const content: Record<Locale, Content> = {
                 "Nace de mantener pipelines en Airflow y querer lo mismo sin desplegar una plataforma. Las tareas son funciones normales y una docena de líneas bastan para un pipeline con caché, reintentos, horario y recuperación tras una caída.",
                 "El motor está en Rust y Python usa el mismo a través de PyO3. Cada cambio de estado queda en el almacén, así que una ejecución interrumpida continúa donde se quedó.",
                 "Los secretos tienen su propio tipo, que nunca llega al almacén ni a los registros y se borra de memoria al terminar cada intento.",
+                "Cualquier programa puede ser una tarea. Arranca con el entorno vacío y recibe sus entradas y secretos por un canal que se abre con un handshake Noise, y los flujos hechos solo de comandos se escriben en TOML.",
                 "Código abierto con licencia MIT, publicado en PyPI y crates.io, con línea de comandos para ver y controlar las ejecuciones.",
               ],
-              tags: ["Rust", "Python", "PyO3", "SQLite", "tokio"],
+              tags: ["Rust", "Python", "PyO3", "SQLite", "tokio", "Noise"],
               links: [
                 { label: "Artículo", href: "/es/articulos/vetflow" },
                 { label: "Repositorio", href: "https://github.com/ptylabs/vetflow" },
@@ -730,7 +731,46 @@ vf.serve([flow])`,
             { kind: "p", text: "Una caída es otra cosa. El proceso que lleva una ejecución la reserva en el almacén y renueva esa reserva cada diez segundos. Si muere, la reserva caduca a los treinta y otro proceso, normalmente el demonio, la retoma. Lo terminado conserva su salida, lo que estaba en marcha empieza de nuevo y el intento interrumpido no cuenta como fallo. En una prueba con datos reales maté el proceso mientras esperaba la respuesta de un modelo de lenguaje, y el demonio retomó la ejecución 27 segundos después sin que nadie tocara nada." },
             { kind: "h2", text: "Seguridad desde el principio" },
             { kind: "p", text: "Casi todos los pipelines necesitan alguna clave. vetflow tiene un tipo Secret que nunca llega al almacén. Cada tarea declara de dónde sale cada secreto, una variable de entorno o un archivo, y el valor se lee al empezar cada intento y se borra de memoria al terminar. Si una excepción o una salida lo citan, se sustituye por [redacted] antes de guardarse, y la clave de la caché usa la fuente y la versión del secreto, nunca su valor." },
-            { kind: "p", text: "Hay más diseñado que todavía no está hecho, como cifrar el contenido con una clave por ejecución, abrir cada canal entre procesos con un handshake Noise o etiquetar datos para que no salgan de donde pueden estar. Prefiero contarlo así que prometer un aislamiento que el código aún no da." },
+            { kind: "p", text: "Hay más diseñado que todavía no está hecho, como cifrar el contenido con una clave por ejecución o etiquetar datos para que no salgan de donde pueden estar. Prefiero contarlo así que prometer un aislamiento que el código aún no da." },
+            { kind: "h2", text: "Cualquier programa como tarea" },
+            { kind: "p", text: "No todo lo que quiero orquestar está escrito en Python o en Rust. Hay scripts de shell, herramientas de Node y programas que ya existen y que no voy a reescribir. Para ellos está el runner process, que arranca el programa como una tarea más, con sus reintentos, su caché y sus logs." },
+            { kind: "p", text: "Lanzar un proceso es fácil. Lo difícil es pasarle secretos sin que acaben en el entorno, en los argumentos o en un archivo temporal, y saber que quien responde es de verdad el programa que se lanzó. Por eso el programa arranca con el entorno vacío, en una carpeta propia que se borra al terminar, y habla con vetflow por un socket que solo él hereda, el descriptor 3." },
+            {
+              kind: "sequence",
+              label: "El handshake entre el motor y un programa lanzado como tarea",
+              caption: "Hasta que el handshake termina no viaja nada que importe. Un token de otro intento, otra clave o una versión del protocolo que no se entiende cierran el socket sin respuesta.",
+              lanes: ["Motor en Rust", "Programa"],
+              steps: [
+                { from: 0, to: 1, text: "Clave pública de la ejecución y un token que solo vale para este intento" },
+                { from: 1, to: 0, text: "hello cifrado con Noise IK, con el token y las versiones que entiende" },
+                { from: 0, to: 0, text: "Comprueba el token y elige una versión común" },
+                { from: 0, to: 1, text: "welcome con la versión elegida" },
+                { from: 0, to: 1, text: "Entradas, parámetros y secretos, ya cifrados" },
+                { from: 1, to: 0, text: "Líneas de log y, al final, la salida o un error" },
+              ],
+            },
+            { kind: "p", text: "El handshake es Noise IK, el mismo patrón que usa WireGuard, a través de la librería snow. En un socket local lo que aporta no es tanto esconder los datos como autenticar al programa, atar el canal a un intento concreto y acordar la versión del protocolo antes de mandar nada. Si el handshake falla o tarda más de cinco segundos, la tarea falla sin reintentos, porque otro intento fallaría igual." },
+            { kind: "p", text: "La mayoría de programas no van a hablar este protocolo, y no deberían tener que hacerlo. vetflow shim lo hace por ellos. Abre el canal, ejecuta el programa y le pasa un JSON por la entrada estándar. Lo que imprime en la salida estándar es el resultado de la tarea, y lo que escribe en stderr va a su log, que vetflow logs enseña separado por intentos." },
+            { kind: "h2", text: "Flujos sin escribir un programa" },
+            { kind: "p", text: "Hay flujos que no son más que unos cuantos comandos seguidos, como una copia de seguridad cada noche. Para eso basta un manifiesto TOML, y vetflow serve ejecuta todos los de una carpeta con el mismo almacén, los mismos reintentos y la misma recuperación que cualquier otro flujo." },
+            {
+              kind: "code",
+              text: `[[schedule]]
+cron = "0 3 * * *"
+tz = "Europe/Madrid"
+
+[[task]]
+name = "dump"
+cmd = ["pg_dump", "--file", "db.sql", "app"]
+retries = 2
+timeout = "30m"
+
+[[task]]
+name = "upload"
+cmd = ["./upload.sh", "db.sql"]
+after = ["dump"]`,
+            },
+            { kind: "p", text: "Antes de arrancar lee todos los manifiestos y, si algo está mal, dice en qué archivo y en qué línea. Con esto los cron sueltos de un servidor pasan a tener historial, reintentos y logs por intento, sin escribir una línea de Python ni de Rust." },
             { kind: "h2", text: "Hecho por capas" },
             { kind: "p", text: "El núcleo está hecho por capas, y cada una funciona sin las de encima. El grafo ordena las tareas, el ejecutor las lanza sobre tokio con límites de concurrencia, reintentos y tiempos máximos, el almacén lo guarda todo y el planificador añade los horarios. Encima van los bindings de Python y la línea de comandos." },
             { kind: "p", text: "Rust no es solo el motor que hay detrás de Python, también es una API completa. Los dos lenguajes comparten el mismo almacén, así que un flujo escrito en Python y otro en Rust se vigilan desde la misma terminal." },
@@ -1023,9 +1063,10 @@ vf.serve([flow])`,
                 "It comes from maintaining pipelines in Airflow and wanting the same without deploying a platform. Tasks are plain functions, and a dozen lines are enough for a pipeline with caching, retries, a schedule and recovery after a crash.",
                 "The engine is written in Rust, and Python uses the same one through PyO3. Every change of state goes to the store, so an interrupted run carries on where it stopped.",
                 "Secrets have their own type, which never reaches the store or the logs and is wiped from memory when each attempt ends.",
+                "Any program can be a task. It starts with an empty environment and gets its inputs and secrets over a channel opened with a Noise handshake, and flows made only of commands are written in TOML.",
                 "Open source under the MIT licence, published on PyPI and crates.io, with a command line to inspect and control runs.",
               ],
-              tags: ["Rust", "Python", "PyO3", "SQLite", "tokio"],
+              tags: ["Rust", "Python", "PyO3", "SQLite", "tokio", "Noise"],
               links: [
                 { label: "Article", href: "/en/articles/vetflow" },
                 { label: "Repository", href: "https://github.com/ptylabs/vetflow" },
@@ -1380,7 +1421,46 @@ vf.serve([flow])`,
             { kind: "p", text: "A crash is something else. The process that executes a run reserves it in the store and renews that reservation every ten seconds. If it dies, the reservation expires after thirty and another process, usually the daemon, takes the run over. What was finished keeps its output, what was running starts again, and the interrupted attempt does not count as a failure. In a test with real data I killed the process while it waited for a language model, and the daemon took the run over 27 seconds later without anyone touching anything." },
             { kind: "h2", text: "Security from the start" },
             { kind: "p", text: "Almost every pipeline needs some key. vetflow has a Secret type that never reaches the store. Each task declares where each secret comes from, an environment variable or a file, and the value is read when each attempt starts and wiped from memory when it ends. If an exception or an output quotes it, it is replaced by [redacted] before being stored, and the cache key uses the secret's source and version, never its value." },
-            { kind: "p", text: "More is designed but not built yet, such as encrypting content with a key per run, opening every channel between processes with a Noise handshake, or labelling data so it cannot leave where it is allowed to be. I would rather say so than promise an isolation the code does not give yet." },
+            { kind: "p", text: "More is designed but not built yet, such as encrypting content with a key per run or labelling data so it cannot leave where it is allowed to be. I would rather say so than promise an isolation the code does not give yet." },
+            { kind: "h2", text: "Any program as a task" },
+            { kind: "p", text: "Not everything I want to orchestrate is written in Python or Rust. There are shell scripts, Node tools and programs that already exist and that I am not going to rewrite. For them there is the process runner, which starts the program as one more task, with its retries, its cache and its logs." },
+            { kind: "p", text: "Starting a process is easy. The hard part is passing it secrets without them ending up in the environment, the arguments or a temporary file, and knowing that whoever answers really is the program that was started. So the program starts with an empty environment, in a folder of its own that is deleted at the end, and talks to vetflow over a socket only it inherits, file descriptor 3." },
+            {
+              kind: "sequence",
+              label: "The handshake between the engine and a program started as a task",
+              caption: "Nothing that matters travels until the handshake is done. A token from another attempt, another key or a protocol version it does not speak closes the socket without an answer.",
+              lanes: ["Engine in Rust", "Program"],
+              steps: [
+                { from: 0, to: 1, text: "The run's public key and a token valid for this attempt only" },
+                { from: 1, to: 0, text: "hello encrypted with Noise IK, with the token and the versions it speaks" },
+                { from: 0, to: 0, text: "Checks the token and picks a common version" },
+                { from: 0, to: 1, text: "welcome with the chosen version" },
+                { from: 0, to: 1, text: "Inputs, parameters and secrets, now encrypted" },
+                { from: 1, to: 0, text: "Log lines and, at the end, the output or an error" },
+              ],
+            },
+            { kind: "p", text: "The handshake is Noise IK, the same pattern WireGuard uses, through the snow library. On a local socket what it brings is less about hiding the data than about authenticating the program, binding the channel to one attempt and agreeing on the protocol version before anything is sent. If the handshake fails or takes more than five seconds, the task fails without retries, because another attempt would fail the same way." },
+            { kind: "p", text: "Most programs will never speak this protocol, and they should not have to. vetflow shim does it for them. It opens the channel, runs the program and hands it a JSON document on standard input. What it prints on standard output is the task's result, and what it writes to stderr goes to its log, which vetflow logs shows attempt by attempt." },
+            { kind: "h2", text: "Flows without writing a program" },
+            { kind: "p", text: "Some flows are just a few commands in a row, such as a nightly backup. A TOML manifest is enough for those, and vetflow serve runs every manifest of a folder with the same store, the same retries and the same recovery as any other flow." },
+            {
+              kind: "code",
+              text: `[[schedule]]
+cron = "0 3 * * *"
+tz = "Europe/Madrid"
+
+[[task]]
+name = "dump"
+cmd = ["pg_dump", "--file", "db.sql", "app"]
+retries = 2
+timeout = "30m"
+
+[[task]]
+name = "upload"
+cmd = ["./upload.sh", "db.sql"]
+after = ["dump"]`,
+            },
+            { kind: "p", text: "Before starting it reads every manifest and, if something is wrong, says which file and which line. With that, the loose cron jobs of a server get a history, retries and logs per attempt, without writing a line of Python or Rust." },
             { kind: "h2", text: "Built in layers" },
             { kind: "p", text: "The core is built in layers, and each one works without the ones above it. The graph orders the tasks, the executor runs them on tokio with concurrency limits, retries and timeouts, the store keeps everything and the scheduler adds the schedules. On top sit the Python bindings and the command line." },
             { kind: "p", text: "Rust is not only the engine behind Python, it is a complete API too. Both languages share the same store, so a flow written in Python and another in Rust are watched from the same terminal." },
