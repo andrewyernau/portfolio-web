@@ -74,7 +74,15 @@ export type Block =
   | { kind: "table"; head: string[]; rows: string[][]; numeric: number[] }
   | ({ kind: "comparison" } & Comparison)
   | ({ kind: "sequence" } & Sequence)
-  | ({ kind: "timeline" } & Timeline);
+  | ({ kind: "timeline" } & Timeline)
+  | ({ kind: "bits" } & BitFields);
+
+/** Numbers split into their bit fields, one row per number. */
+export type BitFields = {
+  label: string;
+  caption: string;
+  rows: { title: string; fields: { name: string; bits: string; meaning: string }[] }[];
+};
 
 export type Article = { id: string; title: string; date: string; summary: string; body: Block[]; links?: Link[] };
 export type Report = { title: string; summary: string; authors: string; href: string };
