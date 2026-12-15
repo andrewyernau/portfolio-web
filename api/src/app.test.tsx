@@ -133,6 +133,16 @@ describe("pages", () => {
     }
   });
 
+  test("the vetflow article has its code and its three diagrams", async () => {
+    for (const path of ["/es/articulos/vetflow", "/en/articles/vetflow"]) {
+      const html = await (await get(path)).text();
+      expect(html).toContain('<pre class="code">');
+      for (const figure of ['class="cmp"', 'class="sq"', 'class="tl"']) {
+        expect(html).toContain(figure);
+      }
+    }
+  });
+
   test("the name is the only link to home in the header", async () => {
     const html = await (await get("/es/cv")).text();
     const nav = html.slice(html.indexOf('class="site-nav"'), html.indexOf("</nav>"));
