@@ -49,10 +49,32 @@ export type Project = {
 };
 export type ProjectGroup = { title: string; projects: Project[] };
 
+/** Boxes side by side, one column per alternative. */
+export type Comparison = { label: string; caption: string; columns: { title: string; items: string[] }[] };
+
+/** Messages between participants, read from top to bottom. Lanes count from 0, at most four. */
+export type Sequence = {
+  label: string;
+  caption: string;
+  lanes: string[];
+  steps: { from: number; to: number; text: string }[];
+};
+
+/** Rows of segments over time. A size goes from 1 to 6 and sets the segment's relative width. */
+export type Timeline = {
+  label: string;
+  caption: string;
+  rows: { title: string; segments: { kind: "run" | "fail" | "wait" | "done"; text: string; size: 1 | 2 | 3 | 4 | 5 | 6 }[] }[];
+};
+
 export type Block =
   | { kind: "p"; text: string }
   | { kind: "h2"; text: string }
-  | { kind: "table"; head: string[]; rows: string[][]; numeric: number[] };
+  | { kind: "code"; text: string }
+  | { kind: "table"; head: string[]; rows: string[][]; numeric: number[] }
+  | ({ kind: "comparison" } & Comparison)
+  | ({ kind: "sequence" } & Sequence)
+  | ({ kind: "timeline" } & Timeline);
 
 export type Article = { id: string; title: string; date: string; summary: string; body: Block[]; links?: Link[] };
 export type Report = { title: string; summary: string; authors: string; href: string };

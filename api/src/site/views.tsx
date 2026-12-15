@@ -10,6 +10,8 @@ import {
   sections,
   slugs,
   type Article,
+  type Block,
+  type Comparison,
   type Diagram,
   type DiagramGroup,
   type Entry,
@@ -17,6 +19,8 @@ import {
   type Project,
   type Row,
   type Section,
+  type Sequence,
+  type Timeline,
 } from "./content";
 
 const HTMX_CONFIG = JSON.stringify({
@@ -370,6 +374,109 @@ export const ArticlesPage: FC<{ locale: Locale }> = ({ locale }) => {
   );
 };
 
+const ResultsTable: FC<{ head: string[]; rows: string[][]; numeric: number[] }> = ({ head, rows, numeric }) => (
+  <div class="table-scroll">
+    <table>
+      <thead>
+        <tr>{head.map((h) => <th scope="col">{h}</th>)}</tr>
+      </thead>
+      <tbody>
+        {rows.map((row) => (
+          <tr>{row.map((cell, i) => <td class={numeric.includes(i) ? "num" : undefined}>{cell}</td>)}</tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+);
+
+const ComparisonFigure: FC<{ figure: Comparison }> = ({ figure }) => (
+  <figure class="fig" aria-label={figure.label}>
+    <div class="cmp">
+      {figure.columns.map((column) => (
+        <section class="cmp-col">
+          <h3>{column.title}</h3>
+          <ul>
+            {column.items.map((item) => (
+              <li>{item}</li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+    <figcaption>{figure.caption}</figcaption>
+  </figure>
+);
+
+/*
+ * The style sheet cannot take inline styles, so every position is a class.
+ * A message spans from its leftmost lane to its rightmost one, and its arrow
+ * points left when it goes back to an earlier lane.
+ */
+const SequenceFigure: FC<{ figure: Sequence }> = ({ figure }) => {
+  const lanes = `sq-lanes-${figure.lanes.length}`;
+  return (
+    <figure class="fig" aria-label={figure.label}>
+      <div class="sq">
+        <ol class={`sq-heads ${lanes}`}>
+          {figure.lanes.map((lane) => (
+            <li>{lane}</li>
+          ))}
+        </ol>
+        <ol class={`sq-body ${lanes}`}>
+          {figure.steps.map((step) => {
+            const first = Math.min(step.from, step.to);
+            const span = Math.abs(step.to - step.from) + 1;
+            const direction = step.from === step.to ? "sq-self" : step.to < step.from ? "sq-left" : "sq-right";
+            return (
+              <li class={`sq-step sq-start-${first + 1} sq-span-${span} ${direction}`}>
+                <span class="sq-msg">{step.text}</span>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+      <figcaption>{figure.caption}</figcaption>
+    </figure>
+  );
+};
+
+const TimelineFigure: FC<{ figure: Timeline }> = ({ figure }) => (
+  <figure class="fig" aria-label={figure.label}>
+    <div class="tl">
+      {figure.rows.map((row) => (
+        <div class="tl-row">
+          <p class="tl-title">{row.title}</p>
+          <ol class="tl-track">
+            {row.segments.map((segment) => (
+              <li class={`tl-seg tl-${segment.kind} tl-size-${segment.size}`}>{segment.text}</li>
+            ))}
+          </ol>
+        </div>
+      ))}
+    </div>
+    <figcaption>{figure.caption}</figcaption>
+  </figure>
+);
+
+const ArticleBlock: FC<{ block: Block }> = ({ block }) => {
+  switch (block.kind) {
+    case "p":
+      return <p>{block.text}</p>;
+    case "h2":
+      return <h2>{block.text}</h2>;
+    case "code":
+      return <pre class="code"><code>{block.text}</code></pre>;
+    case "table":
+      return <ResultsTable head={block.head} rows={block.rows} numeric={block.numeric} />;
+    case "comparison":
+      return <ComparisonFigure figure={block} />;
+    case "sequence":
+      return <SequenceFigure figure={block} />;
+    case "timeline":
+      return <TimelineFigure figure={block} />;
+  }
+};
+
 export const ArticlePage: FC<{ locale: Locale; article: Article }> = ({ locale, article }) => {
   const { ui } = content[locale];
   return (
@@ -378,24 +485,9 @@ export const ArticlePage: FC<{ locale: Locale; article: Article }> = ({ locale, 
       <article>
         <h1>{article.title}</h1>
         <p class="when">{article.date}</p>
-        {article.body.map((block) => {
-          if (block.kind === "p") return <p>{block.text}</p>;
-          if (block.kind === "h2") return <h2>{block.text}</h2>;
-          return (
-            <div class="table-scroll">
-              <table>
-                <thead>
-                  <tr>{block.head.map((h) => <th scope="col">{h}</th>)}</tr>
-                </thead>
-                <tbody>
-                  {block.rows.map((row) => (
-                    <tr>{row.map((cell, i) => <td class={block.numeric.includes(i) ? "num" : undefined}>{cell}</td>)}</tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          );
-        })}
+        {article.body.map((block) => (
+          <ArticleBlock block={block} />
+        ))}
         {article.links && (
           <ul class="stack">
             {article.links.map((l) => (
