@@ -516,6 +516,113 @@ export const content: Record<Locale, Content> = {
       articlesTitle: "Artículos",
       items: [
         {
+          id: "coma-flotante-vectorizacion",
+          title: "La coma flotante, la vectorización y por qué Rust no te la regala",
+          date: "2026",
+          summary: "Qué hay dentro de un número en coma flotante, por qué MATLAB, Octave y NumPy son rápidos con matrices y qué pasos extra pide Rust para llegar a lo mismo, con medidas propias.",
+          body: [
+            { kind: "p", text: "En MATLAB, en Octave o en NumPy, multiplicar dos matrices es una línea y va rápido. En Rust, el bucle de tres líneas que haría lo mismo puede ser diez veces más lento de lo que el procesador permite, aunque Rust sea un lenguaje compilado. Para entender por qué hay que bajar hasta cómo se guarda un número decimal en memoria." },
+            { kind: "p", text: "La idea me vino leyendo a Stefano Bosisio, que reescribió en Rust la multiplicación de matrices del llm.c de Karpathy. Con un bucle repartido entre hilos con Rayon tardaba unos 4 segundos en una pasada hacia delante y hacia atrás, y llamando a BLAS bajó a 0,05 segundos hacia delante y 0,19 hacia atrás. Aquí cuento por qué pasa eso, con un ejemplo más pequeño que he medido yo." },
+            { kind: "h2", text: "Qué es un número en coma flotante" },
+            { kind: "p", text: "Un f32 ocupa 32 bits repartidos en tres campos, según el estándar IEEE 754. El primero es el signo, 0 para positivo y 1 para negativo. Los ocho siguientes son el exponente, guardado con un sesgo de 127 para que también pueda ser negativo. Los 23 últimos son la mantisa, las cifras del número en binario, con un 1 delante que no se guarda porque siempre está ahí. El valor sale de multiplicar el signo, 1 coma la mantisa, y 2 elevado al exponente menos 127." },
+            {
+              kind: "bits",
+              label: "Los tres campos de un f32, con dos ejemplos",
+              caption: "El −6,25 cabe exacto en binario. El 0,1 no, porque en base dos es periódico, y se guarda el f32 más cercano, que es 0,100000001490116.",
+              rows: [
+                {
+                  title: "−6,25",
+                  fields: [
+                    { name: "Signo, 1 bit", bits: "1", meaning: "Negativo" },
+                    { name: "Exponente, 8 bits", bits: "10000001", meaning: "129 − 127 = 2" },
+                    { name: "Mantisa, 23 bits", bits: "10010000000000000000000", meaning: "1,5625, y 1,5625 × 2² = 6,25" },
+                  ],
+                },
+                {
+                  title: "0,1",
+                  fields: [
+                    { name: "Signo, 1 bit", bits: "0", meaning: "Positivo" },
+                    { name: "Exponente, 8 bits", bits: "01111011", meaning: "123 − 127 = −4" },
+                    { name: "Mantisa, 23 bits", bits: "10011001100110011001101", meaning: "1,6000000238, por 2⁻⁴" },
+                  ],
+                },
+              ],
+            },
+            { kind: "p", text: "Un f64 sigue la misma idea con 64 bits, 11 de exponente y 52 de mantisa. La consecuencia importante es que casi ningún decimal se guarda exacto, y que cada suma o multiplicación redondea su resultado al número representable más cercano." },
+            { kind: "h2", text: "Sumar en otro orden da otro número" },
+            { kind: "p", text: "Como cada operación redondea, el orden importa. En f64, sumar primero 0,1 y 0,2 y después 0,3 da 0,6000000000000001, y sumar 0,1 al resultado de 0,2 más 0,3 da 0,6. En matemáticas la suma es asociativa, pero en coma flotante no lo es. Este detalle es el que decide todo lo que viene después." },
+            { kind: "h2", text: "Qué significa vectorizar" },
+            { kind: "p", text: "La palabra se usa en dos sentidos. En MATLAB y en NumPy, vectorizar es escribir la operación sobre la matriz entera en vez de recorrerla con un bucle. En el procesador, es usar instrucciones SIMD, que trabajan con varios números a la vez. Con SSE caben 4 f32 en un registro de 128 bits, con AVX2 caben 8 y con AVX-512 caben 16, y una sola instrucción los multiplica o los suma todos." },
+            { kind: "p", text: "Para un producto escalar, que es la base de multiplicar matrices, usar SIMD obliga a cambiar el orden de la suma. En lugar de un único acumulador, se llevan varios a la vez y se juntan al final." },
+            {
+              kind: "comparison",
+              label: "Orden de la suma con un acumulador y con dieciséis",
+              caption: "El mismo producto escalar sumado en dos órdenes. El segundo hace dieciséis sumas por instrucción, pero redondea en otro orden.",
+              columns: [
+                { title: "Un acumulador, en orden", items: ["s += a[0] × b[0]", "s += a[1] × b[1]", "s += a[2] × b[2]", "Y así hasta el final, cada suma esperando a la anterior"] },
+                { title: "Dieciséis acumuladores", items: ["s0 += a[0] × b[0] hasta s15 += a[15] × b[15], en una instrucción", "s0 += a[16] × b[16] hasta s15 += a[31] × b[31], en la siguiente", "Y así hasta el final, de dieciséis en dieciséis", "Al final, s0 + s1 + … + s15"] },
+              ],
+            },
+            { kind: "h2", text: "Por qué MATLAB, Octave y NumPy lo tienen de serie" },
+            { kind: "p", text: "Ninguno de los tres hace la cuenta en su propio lenguaje. Cuando se multiplica una matriz, la operación pasa a una librería compilada de álgebra lineal, BLAS y LAPACK. MATLAB trae la MKL de Intel, y Octave y NumPy suelen usar OpenBLAS. Son librerías escritas a mano para cada familia de procesadores, con SIMD, con varios hilos y con bloques pensados para la caché. El intérprete es lento, y un bucle en Python puro tarda 28 milisegundos en un producto escalar de un millón de elementos, pero una llamada a np.dot le pasa todo el trabajo a ese código." },
+            { kind: "p", text: "Hay un matiz que encontré al medir. NumPy es tan rápido como el BLAS que tenga debajo. El paquete de NumPy de mi distribución usa el BLAS de referencia, que no está optimizado, y tardaba lo mismo que un bucle sencillo en Rust. El de pip trae OpenBLAS y fue diez veces más rápido." },
+            { kind: "h2", text: "Por qué Rust no, de primeras" },
+            { kind: "p", text: "El compilador de Rust, que usa LLVM, vectoriza muchos bucles sin que se lo pidas, como sumar dos vectores elemento a elemento. Lo que no hace es vectorizar una suma acumulada de coma flotante, porque eso exige cambiar el orden de las sumas y Rust garantiza el resultado del orden que escribiste. En C existe -ffast-math para darle permiso, pero Rust estable no tiene un equivalente global." },
+            {
+              kind: "code",
+              text: `fn dot(a: &[f32], b: &[f32]) -> f32 {
+    let mut sum = 0.0;
+    for i in 0..a.len() {
+        sum += a[i] * b[i];
+    }
+    sum
+}`,
+            },
+            { kind: "p", text: "Compilada en modo release, esta función sale con addss y mulss, instrucciones que trabajan con un solo número. Escribirla con iteradores, a.iter().zip(b).map(...).sum(), tarda lo mismo y da el mismo resultado. Hay dos frenos más. Por defecto el binario se compila para el x86-64 más básico, que solo garantiza SSE2, así que aunque vectorice no usa AVX2 ni AVX-512. Y tampoco junta la multiplicación y la suma en una instrucción FMA, porque eso también cambiaría el redondeo." },
+            { kind: "h2", text: "Los pasos extra" },
+            { kind: "p", text: "El primero es hacer tú el cambio de orden. Con varios acumuladores el compilador ya ve operaciones independientes y las empaqueta en addps y mulps, que trabajan con varios números a la vez." },
+            {
+              kind: "code",
+              text: `fn dot_lanes(a: &[f32], b: &[f32]) -> f32 {
+    let mut acc = [0.0f32; 16];
+    let (chunks_a, chunks_b) = (a.chunks_exact(16), b.chunks_exact(16));
+    let tail: f32 = chunks_a.remainder().iter()
+        .zip(chunks_b.remainder())
+        .map(|(x, y)| x * y)
+        .sum();
+    for (ca, cb) in chunks_a.zip(chunks_b) {
+        for lane in 0..16 {
+            acc[lane] += ca[lane] * cb[lane];
+        }
+    }
+    acc.iter().sum::<f32>() + tail
+}`,
+            },
+            { kind: "p", text: "El segundo es compilar para el procesador que va a ejecutar el código, pasando target-cpu=native al compilador en RUSTFLAGS, o activando características concretas con target-feature. En mi equipo la misma función pasó a usar registros de AVX-512. A cambio, el binario puede no arrancar en un procesador más antiguo." },
+            { kind: "p", text: "El tercero es no escribirlo a mano. Para multiplicar matrices hay crates que ya hacen todo esto, como matrixmultiply o faer, y ndarray puede llamar a OpenBLAS si se activa su característica blas. Bosisio acabó llamando a sgemm de BLAS a través de la interfaz con C, dentro de un bloque unsafe. Si hace falta control total, std::arch da acceso a las instrucciones de cada procesador, también con unsafe, y std::simd ofrece SIMD portable, aunque de momento solo en nightly. Para repartir el trabajo entre núcleos está Rayon." },
+            { kind: "h2", text: "Medidas" },
+            { kind: "p", text: "Producto escalar de dos vectores de f32 con un millón de elementos, 2²⁰ exactamente, en un Ryzen 7 8745HS. Cada tiempo es el mejor de muchas repeticiones." },
+            {
+              kind: "table",
+              head: ["Versión", "Tiempo", "Resultado"],
+              numeric: [1, 2],
+              rows: [
+                ["Python, bucle", "28,1 ms", "442898,02"],
+                ["NumPy con el BLAS de referencia", "0,638 ms", "442770,56"],
+                ["Rust, bucle o iteradores", "0,637 ms", "442770,56"],
+                ["Rust, 16 acumuladores", "0,062 ms", "442898,72"],
+                ["Rust, 16 acumuladores y target-cpu=native", "0,064 ms", "442898,72"],
+                ["NumPy con OpenBLAS", "0,068 ms", "442898,97"],
+              ],
+            },
+            { kind: "p", text: "El bucle de Rust y NumPy con el BLAS de referencia empatan, y dan el mismo número, porque hacen lo mismo, una suma detrás de otra. Cambiar el orden lo hace diez veces más rápido y pone a Rust a la altura de OpenBLAS. target-cpu=native apenas cambia nada en este tamaño, porque el cuello de botella pasa a ser traer los datos desde la caché. Con un vector que cabe en la caché L2 sí bajó de 0,004 a 0,003 ms." },
+            { kind: "p", text: "El valor exacto, calculado en f64, es 442898,02. El bucle en orden es el que más se aleja, con un error de 127, mientras que los dieciséis acumuladores se quedan a menos de una unidad. Python acierta porque sus números son f64. Así que Rust no se niega a reordenar porque el orden escrito sea mejor, que aquí es peor. Se niega porque es el que escribiste, y prefiere que el permiso se lo des tú." },
+          ],
+          links: [
+            { label: "Artículo de Stefano Bosisio", href: "https://towardsdatascience.com/writing-llms-in-rust-looking-for-an-efficient-matrix-multiplication-e9539b0cb9d3/" },
+          ],
+        },
+        {
           id: "vetflow",
           title: "Por qué escribí vetflow",
           date: "2026",
@@ -1037,6 +1144,113 @@ vf.serve([flow])`,
       description: "Articles and technical documentation by André Yermak Naumenko.",
       articlesTitle: "Articles",
       items: [
+        {
+          id: "coma-flotante-vectorizacion",
+          title: "Floating point, vectorisation and why Rust does not hand it to you",
+          date: "2026",
+          summary: "What is inside a floating-point number, why MATLAB, Octave and NumPy are fast with matrices, and what extra steps Rust needs to get there, with my own measurements.",
+          body: [
+            { kind: "p", text: "In MATLAB, Octave or NumPy, multiplying two matrices is one line and it is fast. In Rust, the three-line loop that does the same can be ten times slower than the processor allows, even though Rust is compiled. To see why, you have to go down to how a decimal number is stored in memory." },
+            { kind: "p", text: "The idea came from reading Stefano Bosisio, who rewrote the matrix multiplication of Karpathy's llm.c in Rust. With a loop split across threads with Rayon it took about 4 seconds for a forward and backward pass, and calling BLAS brought it down to 0.05 seconds forward and 0.19 backward. Here I explain why, with a smaller example that I measured myself." },
+            { kind: "h2", text: "What a floating-point number is" },
+            { kind: "p", text: "An f32 takes 32 bits split into three fields, following the IEEE 754 standard. The first is the sign, 0 for positive and 1 for negative. The next eight are the exponent, stored with a bias of 127 so it can also be negative. The last 23 are the mantissa, the digits of the number in binary, with a leading 1 that is not stored because it is always there. The value is the sign, times 1 point the mantissa, times 2 to the power of the exponent minus 127." },
+            {
+              kind: "bits",
+              label: "The three fields of an f32, with two examples",
+              caption: "−6.25 fits exactly in binary. 0.1 does not, because it repeats forever in base two, so the nearest f32 is stored, which is 0.100000001490116.",
+              rows: [
+                {
+                  title: "−6.25",
+                  fields: [
+                    { name: "Sign, 1 bit", bits: "1", meaning: "Negative" },
+                    { name: "Exponent, 8 bits", bits: "10000001", meaning: "129 − 127 = 2" },
+                    { name: "Mantissa, 23 bits", bits: "10010000000000000000000", meaning: "1.5625, and 1.5625 × 2² = 6.25" },
+                  ],
+                },
+                {
+                  title: "0.1",
+                  fields: [
+                    { name: "Sign, 1 bit", bits: "0", meaning: "Positive" },
+                    { name: "Exponent, 8 bits", bits: "01111011", meaning: "123 − 127 = −4" },
+                    { name: "Mantissa, 23 bits", bits: "10011001100110011001101", meaning: "1.6000000238, times 2⁻⁴" },
+                  ],
+                },
+              ],
+            },
+            { kind: "p", text: "An f64 follows the same idea with 64 bits, 11 for the exponent and 52 for the mantissa. The important consequence is that almost no decimal is stored exactly, and that every addition or multiplication rounds its result to the nearest representable number." },
+            { kind: "h2", text: "Adding in another order gives another number" },
+            { kind: "p", text: "Since every operation rounds, order matters. In f64, adding 0.1 and 0.2 first and then 0.3 gives 0.6000000000000001, while adding 0.1 to the result of 0.2 plus 0.3 gives 0.6. In mathematics addition is associative, but in floating point it is not. This detail decides everything that follows." },
+            { kind: "h2", text: "What vectorising means" },
+            { kind: "p", text: "The word is used in two senses. In MATLAB and NumPy, vectorising means writing the operation over the whole array instead of walking it with a loop. In the processor, it means using SIMD instructions, which work on several numbers at once. With SSE, 4 f32 fit in a 128-bit register, with AVX2 they are 8 and with AVX-512 they are 16, and a single instruction multiplies or adds them all." },
+            { kind: "p", text: "For a dot product, which is the basis of matrix multiplication, using SIMD forces a change in the order of the sum. Instead of a single accumulator, several are kept at once and combined at the end." },
+            {
+              kind: "comparison",
+              label: "Order of the sum with one accumulator and with sixteen",
+              caption: "The same dot product added in two orders. The second does sixteen additions per instruction, but rounds in a different order.",
+              columns: [
+                { title: "One accumulator, in order", items: ["s += a[0] × b[0]", "s += a[1] × b[1]", "s += a[2] × b[2]", "And so on to the end, each addition waiting for the previous one"] },
+                { title: "Sixteen accumulators", items: ["s0 += a[0] × b[0] up to s15 += a[15] × b[15], in one instruction", "s0 += a[16] × b[16] up to s15 += a[31] × b[31], in the next", "And so on to the end, sixteen at a time", "At the end, s0 + s1 + … + s15"] },
+              ],
+            },
+            { kind: "h2", text: "Why MATLAB, Octave and NumPy have it built in" },
+            { kind: "p", text: "None of the three does the arithmetic in its own language. When a matrix is multiplied, the operation goes to a compiled linear algebra library, BLAS and LAPACK. MATLAB ships Intel's MKL, and Octave and NumPy usually use OpenBLAS. These libraries are written by hand for each family of processors, with SIMD, several threads and blocks sized for the cache. The interpreter is slow, and a pure Python loop takes 28 milliseconds for a dot product of a million elements, but a call to np.dot hands all the work to that code." },
+            { kind: "p", text: "There is a catch I found while measuring. NumPy is only as fast as the BLAS underneath it. My distribution's NumPy package uses the reference BLAS, which is not optimised, and it took as long as a plain loop in Rust. The one from pip ships OpenBLAS and was ten times faster." },
+            { kind: "h2", text: "Why Rust does not, at first" },
+            { kind: "p", text: "The Rust compiler, which uses LLVM, vectorises many loops without being asked, such as adding two vectors element by element. What it does not do is vectorise a floating-point running sum, because that requires changing the order of the additions and Rust guarantees the result of the order you wrote. C has -ffast-math to give it permission, but stable Rust has no global equivalent." },
+            {
+              kind: "code",
+              text: `fn dot(a: &[f32], b: &[f32]) -> f32 {
+    let mut sum = 0.0;
+    for i in 0..a.len() {
+        sum += a[i] * b[i];
+    }
+    sum
+}`,
+            },
+            { kind: "p", text: "Compiled in release mode, this function comes out with addss and mulss, instructions that work on a single number. Writing it with iterators, a.iter().zip(b).map(...).sum(), takes the same time and gives the same result. There are two more brakes. By default the binary targets the most basic x86-64, which only guarantees SSE2, so even when it vectorises it does not use AVX2 or AVX-512. Nor does it fuse the multiplication and the addition into one FMA instruction, because that would also change the rounding." },
+            { kind: "h2", text: "The extra steps" },
+            { kind: "p", text: "The first is to change the order yourself. With several accumulators the compiler sees independent operations and packs them into addps and mulps, which work on several numbers at once." },
+            {
+              kind: "code",
+              text: `fn dot_lanes(a: &[f32], b: &[f32]) -> f32 {
+    let mut acc = [0.0f32; 16];
+    let (chunks_a, chunks_b) = (a.chunks_exact(16), b.chunks_exact(16));
+    let tail: f32 = chunks_a.remainder().iter()
+        .zip(chunks_b.remainder())
+        .map(|(x, y)| x * y)
+        .sum();
+    for (ca, cb) in chunks_a.zip(chunks_b) {
+        for lane in 0..16 {
+            acc[lane] += ca[lane] * cb[lane];
+        }
+    }
+    acc.iter().sum::<f32>() + tail
+}`,
+            },
+            { kind: "p", text: "The second is to compile for the processor that will run the code, by passing target-cpu=native to the compiler in RUSTFLAGS, or by enabling specific features with target-feature. On my machine the same function moved to AVX-512 registers. In exchange, the binary may not start on an older processor." },
+            { kind: "p", text: "The third is not to write it by hand. For matrix multiplication there are crates that already do all of this, such as matrixmultiply or faer, and ndarray can call OpenBLAS when its blas feature is enabled. Bosisio ended up calling BLAS's sgemm through the C interface, inside an unsafe block. When full control is needed, std::arch gives access to each processor's instructions, also with unsafe, and std::simd offers portable SIMD, although only on nightly for now. To spread the work across cores there is Rayon." },
+            { kind: "h2", text: "Measurements" },
+            { kind: "p", text: "Dot product of two f32 vectors with a million elements, 2²⁰ exactly, on a Ryzen 7 8745HS. Each time is the best of many repetitions." },
+            {
+              kind: "table",
+              head: ["Version", "Time", "Result"],
+              numeric: [1, 2],
+              rows: [
+                ["Python, loop", "28.1 ms", "442898.02"],
+                ["NumPy with the reference BLAS", "0.638 ms", "442770.56"],
+                ["Rust, loop or iterators", "0.637 ms", "442770.56"],
+                ["Rust, 16 accumulators", "0.062 ms", "442898.72"],
+                ["Rust, 16 accumulators and target-cpu=native", "0.064 ms", "442898.72"],
+                ["NumPy with OpenBLAS", "0.068 ms", "442898.97"],
+              ],
+            },
+            { kind: "p", text: "The Rust loop and NumPy with the reference BLAS tie, and give the same number, because they do the same thing, one addition after another. Changing the order makes it ten times faster and puts Rust level with OpenBLAS. target-cpu=native barely changes anything at this size, because the bottleneck becomes bringing the data in from the cache. With a vector that fits in the L2 cache it did drop from 0.004 to 0.003 ms." },
+            { kind: "p", text: "The exact value, computed in f64, is 442898.02. The loop in order is the furthest from it, off by 127, while the sixteen accumulators stay within one unit. Python gets it right because its numbers are f64. So Rust does not refuse to reorder because the written order is better, here it is worse. It refuses because it is the order you wrote, and it would rather you gave the permission." },
+          ],
+          links: [
+            { label: "Stefano Bosisio's article", href: "https://towardsdatascience.com/writing-llms-in-rust-looking-for-an-efficient-matrix-multiplication-e9539b0cb9d3/" },
+          ],
+        },
         {
           id: "vetflow",
           title: "Why I wrote vetflow",
