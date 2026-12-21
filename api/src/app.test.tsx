@@ -159,8 +159,8 @@ describe("pages", () => {
         expect(html).toContain(figure);
       }
       expect(html).toContain("[20]");
-      // Every formula became MathML, with no style the content policy would block.
-      expect(html).not.toContain("$");
+      // No LaTeX is left outside the formulas, and none has a style the content policy would block.
+      expect(html.replace(/<math.*?<\/math>/gs, "")).not.toMatch(/\$|\\[a-z]/);
       expect(html).not.toMatch(/<(math|m[a-z]+|span)[^>]* style=/);
     }
   });
