@@ -1,6 +1,7 @@
 @font-face { font-family: "IBM Plex Sans"; font-weight: 400; font-display: swap; src: url("vendor/fonts/ibm-plex-sans-latin-400-normal.woff2") format("woff2"); }
 @font-face { font-family: "IBM Plex Sans"; font-weight: 600; font-display: swap; src: url("vendor/fonts/ibm-plex-sans-latin-600-normal.woff2") format("woff2"); }
 @font-face { font-family: "IBM Plex Mono"; font-weight: 400; font-display: swap; src: url("vendor/fonts/ibm-plex-mono-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "STIX Two Math"; font-weight: 400; font-display: swap; src: url("vendor/fonts/stix-two-math.woff2") format("woff2"); }
 
 /* missing.css does the base. This file removes its colour and its curves. */
 :root {
@@ -84,6 +85,7 @@ ul.stack > li { margin-block: 0.4rem; }
 table { inline-size: 100%; border-collapse: collapse; margin-block: 1rem; }
 th, td { text-align: start; padding: 0.55rem 1rem 0.55rem 0; border: 0; border-block-end: 1px solid var(--hairline); vertical-align: top; background: none; }
 th { font-weight: 600; border-block-end-color: var(--rule); }
+caption { padding-block-end: 0.4rem; text-align: start; color: var(--quiet); font-size: 0.9rem; }
 td.num { font-family: var(--mono-font); font-size: 0.9rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* Form */
@@ -136,6 +138,13 @@ td.num { font-family: var(--mono-font); font-size: 0.9rem; font-variant-numeric:
 /* Code in articles */
 pre.code { margin-block: 1.5rem; padding: 0.9rem 1rem; overflow-x: auto; font-family: var(--mono-font); font-size: 0.85rem; line-height: 1.55; color: var(--ink); background: none; border: 1px solid var(--hairline); border-inline-start: 2px solid var(--rule); border-radius: 0; }
 pre.code code { font: inherit; background: none; padding: 0; }
+
+/* Formulas. The columns of an aligned one meet at the sign, which browsers do not do on their own. */
+math { font-family: "STIX Two Math", math; font-size: 1.08em; }
+mtable[columnalign^="right left"] mtd { padding-inline: 0; }
+mtable[columnalign^="right left"] mtd:nth-child(odd) { text-align: end; }
+mtable[columnalign^="right left"] mtd:nth-child(even) { text-align: start; }
+.math { margin-block: 1.4rem; padding-block: 0.2rem; overflow-x: auto; overflow-y: hidden; text-align: center; }
 
 /* Article figures, drawn with text so they reflow and follow the theme */
 .fig { margin: 2rem 0; padding: 0; background: none; border: 0; border-radius: 0; font-size: 0.9rem; line-height: 1.4; }
@@ -206,6 +215,22 @@ pre.code code { font: inherit; background: none; padding: 0; }
 .bits-value { font-family: var(--mono-font); font-size: 0.85rem; letter-spacing: 0.08em; overflow-wrap: anywhere; background: none; padding: 0; }
 .bits-meaning { font-size: 0.8rem; }
 
+/* Flowchart: the steps go down the first column and a "no" leaves to the second */
+.fl-step { position: relative; display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+.fl-step:not(:last-child)::after { content: ""; grid-column: 1; grid-row: 2; justify-self: center; inline-size: 1px; block-size: 1.9rem; background: var(--rule); }
+.fl-box { position: relative; display: grid; place-content: center; padding: 0.6rem 0.9rem; text-align: center; border: 1px solid var(--rule); }
+.fl-step:not(:first-child) .fl-box::before { content: ""; position: absolute; inset-block-start: -8px; inset-inline-start: calc(50% - 4.5px); border-inline: 4.5px solid transparent; border-block-start: 8px solid var(--rule); }
+.fl-end .fl-box { border-radius: 2rem; }
+.fl-ask .fl-box { padding: 0.9rem 2.2rem; border: 0; }
+.fl-shape { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; overflow: visible; }
+.fl-shape polygon { fill: none; stroke: var(--rule); stroke-width: 1px; }
+.fl-text { position: relative; }
+.fl-no { display: flex; align-items: center; margin: 0; max-inline-size: none; }
+.fl-answer { position: relative; flex: none; inline-size: 3rem; translate: 0 -50%; text-align: center; border-block-end: 1px solid var(--rule); }
+.fl-answer::after { content: ""; position: absolute; inset-block-end: -5px; inset-inline-end: 0; border-block: 4.5px solid transparent; border-inline-start: 8px solid var(--rule); }
+.fl-exit { padding: 0.5rem 0.7rem; border: 1px solid var(--rule); }
+.fl-yes { grid-column: 1; grid-row: 2; margin: 0; padding-inline-start: calc(50% + 0.6rem); max-inline-size: none; }
+
 /* Next and previous, at the foot of each section */
 .pager { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-block-start: 4rem; padding: 0.9rem 0 0; background: none; border: 0; border-block-start: 1px solid var(--rule); }
 .pager a { text-decoration: none; display: block; font-weight: 600; }
@@ -230,6 +255,9 @@ pre.code code { font: inherit; background: none; padding: 0; }
   .cmp { grid-template-columns: minmax(0, 1fr); }
   .sq-heads li { margin-inline: 0.15rem; padding-inline: 0.25rem; font-size: 0.8rem; }
   .sq-msg { padding-inline: 0.2rem; font-size: 0.78rem; }
+  .fl-ask .fl-box { padding-inline: 1.4rem; }
+  .fl-answer { inline-size: 1.9rem; }
+  .fl-exit { padding-inline: 0.4rem; }
   /* Durations no longer fit side by side, so each segment takes a line. */
   .tl-track { flex-direction: column; }
   .tl-seg { flex: none; min-block-size: 0; }
