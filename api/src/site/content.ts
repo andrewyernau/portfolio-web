@@ -67,15 +67,30 @@ export type Timeline = {
   rows: { title: string; segments: { kind: "run" | "fail" | "wait" | "done"; text: string; size: 1 | 2 | 3 | 4 | 5 | 6 }[] }[];
 };
 
+/**
+ * Text between dollar signs, in any block, is a formula in LaTeX. A `math`
+ * block is a formula on a line of its own.
+ */
 export type Block =
   | { kind: "p"; text: string }
+  | { kind: "math"; tex: string }
   | { kind: "h2"; text: string }
   | { kind: "code"; text: string }
-  | { kind: "table"; head: string[]; rows: string[][]; numeric: number[] }
+  | { kind: "table"; caption?: string; head: string[]; rows: string[][]; numeric: number[] }
   | ({ kind: "comparison" } & Comparison)
   | ({ kind: "sequence" } & Sequence)
   | ({ kind: "timeline" } & Timeline)
-  | ({ kind: "bits" } & BitFields);
+  | ({ kind: "bits" } & BitFields)
+  | ({ kind: "flow" } & Flow);
+
+/** A flowchart that goes down step by step. A question goes on when the answer is yes and leaves to its side, to `no`, otherwise. */
+export type Flow = {
+  label: string;
+  caption: string;
+  yes: string;
+  no: string;
+  steps: ({ kind: "do" | "end"; text: string } | { kind: "ask"; text: string; no: string })[];
+};
 
 /** Numbers split into their bit fields, one row per number. */
 export type BitFields = {

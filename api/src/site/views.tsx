@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { raw } from "hono/html";
 import type { Child, FC } from "hono/jsx";
+import katex from "katex";
 import {
   EMAIL,
   GITHUB,
@@ -16,6 +18,7 @@ import {
   type Diagram,
   type DiagramGroup,
   type Entry,
+  type Flow,
   type Locale,
   type Project,
   type Row,
@@ -375,15 +378,39 @@ export const ArticlesPage: FC<{ locale: Locale }> = ({ locale }) => {
   );
 };
 
-const ResultsTable: FC<{ head: string[]; rows: string[][]; numeric: number[] }> = ({ head, rows, numeric }) => (
+/** Where Unicode keeps the alphabets that KaTeX asks for with an attribute browsers no longer read. */
+const MATH_ALPHABETS: Record<string, { A: number; a: number }> = {
+  bold: { A: 0x1d400, a: 0x1d41a },
+  "double-struck": { A: 0x1d538, a: 0x1d552 },
+};
+
+/** A formula in LaTeX as MathML, which the browser draws with no script. */
+const Formula: FC<{ tex: string; display?: boolean }> = ({ tex, display = false }) => {
+  const mathml = katex.renderToString(tex, { output: "mathml", displayMode: display });
+  return raw(
+    mathml.replace(/<mi mathvariant="(bold|double-struck)">([A-Za-z])<\/mi>/g, (_, variant: string, letter: string) => {
+      const first = letter < "a" ? "A" : "a";
+      const code = MATH_ALPHABETS[variant]![first] + letter.charCodeAt(0) - first.charCodeAt(0);
+      return `<mi>${String.fromCodePoint(code)}</mi>`;
+    }),
+  );
+};
+
+/** Text with its formulas, which go between dollar signs. */
+const Prose: FC<{ text: string }> = ({ text }) => (
+  <>{text.split("$").map((part, i) => (i % 2 === 1 ? <Formula tex={part} /> : part))}</>
+);
+
+const ResultsTable: FC<{ caption?: string; head: string[]; rows: string[][]; numeric: number[] }> = ({ caption, head, rows, numeric }) => (
   <div class="table-scroll">
     <table>
+      {caption && <caption>{caption}</caption>}
       <thead>
-        <tr>{head.map((h) => <th scope="col">{h}</th>)}</tr>
+        <tr>{head.map((h) => <th scope="col"><Prose text={h} /></th>)}</tr>
       </thead>
       <tbody>
         {rows.map((row) => (
-          <tr>{row.map((cell, i) => <td class={numeric.includes(i) ? "num" : undefined}>{cell}</td>)}</tr>
+          <tr>{row.map((cell, i) => <td class={numeric.includes(i) ? "num" : undefined}><Prose text={cell} /></td>)}</tr>
         ))}
       </tbody>
     </table>
@@ -430,7 +457,7 @@ const SequenceFigure: FC<{ figure: Sequence }> = ({ figure }) => {
             const direction = step.from === step.to ? "sq-self" : step.to < step.from ? "sq-left" : "sq-right";
             return (
               <li class={`sq-step sq-start-${first + 1} sq-span-${span} ${direction}`}>
-                <span class="sq-msg">{step.text}</span>
+                <span class="sq-msg"><Prose text={step.text} /></span>
               </li>
             );
           })}
@@ -481,16 +508,48 @@ const BitsFigure: FC<{ figure: BitFields }> = ({ figure }) => (
   </figure>
 );
 
+/*
+ * A question is drawn as a hexagon. The shape is an SVG stretched to the size
+ * of its text, and its outline keeps the same width at any size.
+ */
+const FlowFigure: FC<{ figure: Flow }> = ({ figure }) => (
+  <figure class="fig" aria-label={figure.label}>
+    <ol class="fl">
+      {figure.steps.map((step) => (
+        <li class={`fl-step fl-${step.kind}`}>
+          <div class="fl-box">
+            {step.kind === "ask" && (
+              <svg class="fl-shape" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                <polygon points="5,0 95,0 100,50 95,100 5,100 0,50" vector-effect="non-scaling-stroke" />
+              </svg>
+            )}
+            <span class="fl-text"><Prose text={step.text} /></span>
+          </div>
+          {step.kind === "ask" && (
+            <>
+              <p class="fl-no"><span class="fl-answer">{figure.no}</span><span class="fl-exit"><Prose text={step.no} /></span></p>
+              <p class="fl-yes">{figure.yes}</p>
+            </>
+          )}
+        </li>
+      ))}
+    </ol>
+    <figcaption>{figure.caption}</figcaption>
+  </figure>
+);
+
 const ArticleBlock: FC<{ block: Block }> = ({ block }) => {
   switch (block.kind) {
     case "p":
-      return <p>{block.text}</p>;
+      return <p><Prose text={block.text} /></p>;
+    case "math":
+      return <div class="math"><Formula tex={block.tex} display /></div>;
     case "h2":
       return <h2>{block.text}</h2>;
     case "code":
       return <pre class="code"><code>{block.text}</code></pre>;
     case "table":
-      return <ResultsTable head={block.head} rows={block.rows} numeric={block.numeric} />;
+      return <ResultsTable caption={block.caption} head={block.head} rows={block.rows} numeric={block.numeric} />;
     case "comparison":
       return <ComparisonFigure figure={block} />;
     case "sequence":
@@ -499,6 +558,8 @@ const ArticleBlock: FC<{ block: Block }> = ({ block }) => {
       return <TimelineFigure figure={block} />;
     case "bits":
       return <BitsFigure figure={block} />;
+    case "flow":
+      return <FlowFigure figure={block} />;
   }
 };
 
