@@ -152,6 +152,19 @@ describe("pages", () => {
     }
   });
 
+  test("the key exchange article shows its formulas, its flowchart and its references", async () => {
+    for (const path of ["/es/articulos/intercambio-autenticado-de-claves", "/en/articles/intercambio-autenticado-de-claves"]) {
+      const html = await (await get(path)).text();
+      for (const figure of ['class="sq"', 'class="fl"', "<caption>", '<div class="math"><span class="katex"><math']) {
+        expect(html).toContain(figure);
+      }
+      expect(html).toContain("[20]");
+      // Every formula became MathML, with no style the content policy would block.
+      expect(html).not.toContain("$");
+      expect(html).not.toMatch(/<(math|m[a-z]+|span)[^>]* style=/);
+    }
+  });
+
   test("the name is the only link to home in the header", async () => {
     const html = await (await get("/es/cv")).text();
     const nav = html.slice(html.indexOf('class="site-nav"'), html.indexOf("</nav>"));
