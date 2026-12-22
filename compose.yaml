@@ -23,7 +23,7 @@ services:
       context: .
       dockerfile: api/Dockerfile
       target: runtime
-    command: ["bun", "run", "db:migrate"]
+    command: ["./portfolio", "migrate"]
     environment: &api-environment
       APP_ENV: ${APP_ENV:-development}
       API_PORT: 3000
@@ -60,12 +60,14 @@ services:
       target: runtime
     restart: unless-stopped
     environment: *api-environment
-    command: ["bun", "run", "start"]
+    # The executable ignores SIGTERM when it runs as PID 1.
+    init: true
+    command: ["./portfolio"]
     depends_on:
       migrate:
         condition: service_completed_successfully
     healthcheck:
-      test: ["CMD", "bun", "-e", "fetch('http://127.0.0.1:3000/api/v1/health/live').then(r=>{if(!r.ok)process.exit(1)})"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/v1/health/live"]
       interval: 10s
       timeout: 3s
       retries: 10
@@ -79,7 +81,9 @@ services:
       target: runtime
     restart: unless-stopped
     environment: *api-environment
-    command: ["bun", "run", "worker"]
+    # The executable ignores SIGTERM when it runs as PID 1.
+    init: true
+    command: ["./portfolio", "worker"]
     depends_on:
       migrate:
         condition: service_completed_successfully
