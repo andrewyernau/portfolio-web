@@ -1,26 +1,18 @@
-FROM oven/bun:1.4.5-alpine AS dependencies
+FROM oven/bun:1.5.0-alpine AS build
 WORKDIR /app
-
 COPY package.json bunfig.toml bun.lock ./
 COPY api/package.json api/package.json
-# Runtime containers execute from a workspace package. Bun 1.3.8 cannot
-# resolve isolated-linker dependencies from that package after copying the
-# dependency tree into a separate stage, so use a portable hoisted layout.
-RUN bun install --frozen-lockfile --production --linker hoisted
-
-FROM oven/bun:1.4.5-alpine AS runtime
-WORKDIR /app
-ENV APP_ENV=production
-
-# Keep the workspace manifest and Bun configuration with the installed
-# dependencies so local workspace packages resolve correctly at runtime.
-COPY package.json bunfig.toml ./
-COPY --from=dependencies /app/node_modules ./node_modules
+RUN bun install --frozen-lockfile
 COPY api ./api
 COPY static/missing.trimmed.css static/site.css static/site.js ./static/
 COPY postgres/migrations ./postgres/migrations
+RUN bun run build
 
-WORKDIR /app/api
-USER bun
+FROM alpine:3.24 AS runtime
+RUN apk add --no-cache libstdc++
+WORKDIR /app
+ENV APP_ENV=production
+COPY --from=build /app/dist/portfolio ./portfolio
+USER 1000
 EXPOSE 3000
-CMD ["bun", "run", "start"]
+CMD ["./portfolio"]
