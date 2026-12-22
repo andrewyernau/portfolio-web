@@ -12,7 +12,7 @@ The detailed implementation ladder and its architectural invariants live in [the
 
 ## Local use
 
-Install Bun 1.3+ and Docker Compose, copy `.env.example` to `.env`, and replace the `CHANGE_ME` values. Then install and verify the TypeScript workspace:
+Install Bun 1.5+ and Docker Compose, copy `.env.example` to `.env`, and replace the `CHANGE_ME` values. Then install and verify the TypeScript workspace:
 
 ```sh
 bun install
