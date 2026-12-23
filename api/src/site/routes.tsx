@@ -107,6 +107,8 @@ export function createSite(config: AppConfig, db: Database) {
 
     // The previous site's address for the projects page.
     site.get(`/${locale}/${locale === "es" ? "publicaciones" : "publications"}`, (c) => c.redirect(path("projects"), 301));
+    // Vitail's address when it was called Nutria.
+    site.get(`${path("projects")}/nutria`, (c) => c.redirect(`${path("projects")}/vitail`, 301));
 
     site.post(path("contact"), async (c) => {
       const body = (await c.req.parseBody()) as Record<string, unknown>;

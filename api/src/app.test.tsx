@@ -100,11 +100,14 @@ describe("pages", () => {
     }
   });
 
-  test("redirects the root and the old publications address", async () => {
+  test("redirects the root and the old addresses", async () => {
     expect((await get("/")).headers.get("location")).toBe("/es");
     const old = await get("/en/publications");
     expect(old.status).toBe(301);
     expect(old.headers.get("location")).toBe("/en/projects");
+    const renamed = await get("/es/proyectos/nutria");
+    expect(renamed.status).toBe(301);
+    expect(renamed.headers.get("location")).toBe("/es/proyectos/vitail");
   });
 
   test("unknown addresses are real 404 pages in the visitor's language", async () => {
