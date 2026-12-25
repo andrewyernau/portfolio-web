@@ -8,7 +8,7 @@ COPY static/missing.trimmed.css static/site.css static/site.js ./static/
 COPY postgres/migrations ./postgres/migrations
 RUN bun run build
 
-FROM alpine:3.24 AS runtime
+FROM alpine:3.25 AS runtime
 RUN apk add --no-cache libstdc++
 WORKDIR /app
 ENV APP_ENV=production
